@@ -17,6 +17,7 @@ from apps.system.crud.tenant import (
 from apps.system.schemas.logout_schema import LogoutSchema
 from apps.system.schemas.auth import TrialApplicationCreate, TrialApplicationDTO
 from apps.system.schemas.system_schema import BaseUserDTO
+from apps.system.workbench.session import revoke_session
 from common.audit.models.log_model import OperationModules, OperationType
 from common.audit.schemas.logger_decorator import LogConfig, system_log
 from common.core.config import settings
@@ -164,4 +165,5 @@ async def logout(_session: SessionDep, _request: Request, _dto: LogoutSchema):
     谁调用：前端或外部系统调用对应接口时，FastAPI 会把请求交给它。
     做了什么：把系统管理里这一步需要处理的内容整理好，交给后面的代码继续用。
     """
+    await revoke_session(_dto.token)
     return None

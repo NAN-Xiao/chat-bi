@@ -232,7 +232,7 @@ export const UserStore = defineStore('user', {
     },
 
     async logout() {
-      let param = { token: this.token }
+      let param = { token: this.token || wsCache.get('user.token') }
       if (wsCache.get('user.platformInfo')) {
         param = { ...param, ...wsCache.get('user.platformInfo') }
       }

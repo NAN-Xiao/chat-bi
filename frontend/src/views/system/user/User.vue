@@ -848,6 +848,7 @@ const filterOption = ref<any[]>([
       { id: '7', name: t('user.dingtalk') },
       { id: '8', name: t('user.lark') },
       /* { id: '9', name: t('user.larksuite') }, */
+      { id: '10', name: 'Elex AI' },
     ],
     field: 'origins',
     title: t('user.user_source'),
@@ -1830,6 +1831,7 @@ const formatUserOrigin = (origin?: number) => {
     t('user.dingtalk'),
     t('user.lark'),
     t('user.larksuite'),
+    'Elex AI',
   ]
   return originArray[origin - 1]
 }

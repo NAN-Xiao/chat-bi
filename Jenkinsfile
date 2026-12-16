@@ -250,7 +250,7 @@ EOF
 
 server {
     listen ${NGINX_PORT};
-    server_name ${FRONTEND_HOST};
+    server_name ${FRONTEND_HOST} bi.elex-tech.com;
 
     root ${NGINX_ROOT};
     index index.html;
@@ -258,7 +258,19 @@ server {
     client_max_body_size 200m;
 
     location / {
+        add_header Referrer-Policy "origin" always;
+        add_header Content-Security-Policy "frame-ancestors 'self' https://works.elex-tech.com" always;
+        location = /index.html {
+            access_log off;
+        }
         try_files ${DOLLAR}uri ${DOLLAR}uri/ /index.html;
+    }
+
+    location = /callback {
+        access_log off;
+        proxy_pass http://chat_bi_backend;
+        proxy_set_header Host ${DOLLAR}host;
+        proxy_set_header X-Forwarded-Proto ${DOLLAR}scheme;
     }
 
     location /api/v1/ {
@@ -338,11 +350,16 @@ EOF
           done
 
           echo "启动 API 副本..."
+          workbench_opts=""
+          if [ -s "$APP_HOME/workbench.env" ]; then
+            workbench_opts="--env-file $APP_HOME/workbench.env"
+          fi
           for api_port in $api_ports; do
             docker run -d \
               --name "chat-bi-api-${api_port}" \
               --restart unless-stopped \
               --env-file "$RUNTIME_ENV_FILE" \
+              $workbench_opts \
               -e APP_ROLE=api \
               -e API_PORT="$api_port" \
               -p "127.0.0.1:${api_port}:${api_port}" \

@@ -31,6 +31,7 @@ from apps.system.crud.user import is_platform_admin
 from apps.system.models.system_model import ApiKeyModel, AssistantModel
 from apps.system.schemas.access_context import require_tenant_id
 from apps.system.schemas.system_schema import AssistantHeader, UserInfoDTO
+from apps.system.workbench.session import decode_bi_token, session_valid
 from common.core import security
 from common.core.config import settings
 from common.core.db import engine
@@ -357,9 +358,9 @@ class TokenMiddleware(BaseHTTPMiddleware):
         if schema.lower() != "bearer":
             return False, "Token schema error!"
         try:
-            payload = jwt.decode(
-                param, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
-            )
+            payload = decode_bi_token(param)
+            if "aud" in payload and not await session_valid(payload):
+                return False, "工作台登录已失效，请重新打开应用"
             token_data = TokenPayload(**payload)
             with Session(engine) as session:
                 session_user = await get_user_info(
@@ -374,11 +375,16 @@ class TokenMiddleware(BaseHTTPMiddleware):
                 if session_user.status != 1:
                     message = trans('i18n_login.user_disable', msg = trans('i18n_concat_admin'))
                     raise Exception(message)
+                if "aud" in payload and is_platform_admin(session_user) != bool(payload.get("wb_admin")):
+                    return False, "工作台登录权限已变更，请重新登录"
                 session_user = self._apply_session_auth_origin(session_user, token_data.auth_origin)
-                changed = bool(auto_assign_tenants_by_email_domain(session, session_user))
-                changed = bool(ensure_user_sample_workspace_membership(session, session_user)) or changed
-                if changed:
-                    session.commit()
+                # Workbench provisions new members at account creation. Reusing an
+                # existing account must not add or reactivate workspace memberships.
+                if "aud" not in payload:
+                    changed = bool(auto_assign_tenants_by_email_domain(session, session_user))
+                    changed = bool(ensure_user_sample_workspace_membership(session, session_user)) or changed
+                    if changed:
+                        session.commit()
                 session_user = self._attach_tenant(request, session, session_user, token_data.tenant_id)
                 return True, session_user
         except Exception as e:

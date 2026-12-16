@@ -1,4 +1,5 @@
 import WebStorageCache from 'web-storage-cache'
+import { workbenchTab } from '@/workbench/login'
 
 type CacheType = 'localStorage' | 'sessionStorage'
 
@@ -9,9 +10,9 @@ const getPathPrefix = () => {
   return match ? `${match[1]}_` : 'shuzhi_v1_'
 }
 
-export const useCache = (type: CacheType = 'localStorage') => {
+export const useCache = (type: CacheType = workbenchTab ? 'sessionStorage' : 'localStorage') => {
   const originalCache = new WebStorageCache({ storage: type })
-  const prefix = getPathPrefix()
+  const prefix = (workbenchTab ? 'wb_' : '') + getPathPrefix()
 
   const methodsNeedKeyPrefix = new Set(['get', 'delete', 'touch', 'add', 'replace'])
 

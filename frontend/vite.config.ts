@@ -53,6 +53,7 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '0.0.0.0',
       proxy: {
+        '/callback': { target: devProxyTarget, changeOrigin: true },
         '/api': {
           target: devProxyTarget,
           changeOrigin: true,

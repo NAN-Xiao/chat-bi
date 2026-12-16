@@ -10,6 +10,7 @@ from pydantic import (
     AnyUrl,
     BeforeValidator,
     PostgresDsn,
+    SecretStr,
     computed_field,
     field_validator,
 )
@@ -46,6 +47,12 @@ class Settings(BaseSettings):
     # CONTEXT_PATH: str = "/shuzhi"
     CONTEXT_PATH: str = ""
     SECRET_KEY: str = secrets.token_urlsafe(32)
+    WORKBENCH_ORIGIN: str = "https://works.elex-tech.com"
+    WORKBENCH_REDIRECT_URI: str = "http://10.1.5.28/callback"
+    WORKBENCH_APP_SECRET: SecretStr = SecretStr("")
+    WORKBENCH_FEISHU_DOMAIN: str = ""
+    WORKBENCH_ADMIN_SUBJECT: str = ""
+    WORKBENCH_ADMIN_BI_ID: int | None = None
     # 60 分钟 * 24 小时 * 8 天 = 8 天
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
     FRONTEND_HOST: str = "http://localhost:5173"

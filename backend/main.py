@@ -26,6 +26,7 @@ from apps.system.crud.aimodel_manage import async_model_info
 from apps.system.crud.assistant import init_dynamic_cors
 from apps.system.middleware.auth import TokenMiddleware
 from apps.system.schemas.permission import RequestContextMiddleware
+from apps.system.workbench.api import install_workbench
 from common.audit.schemas.request_context import RequestContextMiddlewareCommon
 from common.core.app_cache import cache_health, close_app_cache, init_app_cache
 from common.core.config import settings
@@ -268,6 +269,7 @@ app.add_middleware(TokenMiddleware)
 app.add_middleware(ResponseMiddleware)
 app.add_middleware(RequestContextMiddleware)
 app.add_middleware(RequestContextMiddlewareCommon)
+install_workbench(app)
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 # 注册异常处理器

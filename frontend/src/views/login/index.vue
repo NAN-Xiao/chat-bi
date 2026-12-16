@@ -97,7 +97,7 @@
               <span>{{ isTrialApplicationPage ? '申请试用' : '工作台入口' }}</span>
               <h2>{{ isTrialApplicationPage ? '申请试用' : '账号登录' }}</h2>
               <p class="product-login-desc">
-                {{ entryCardDesc }}
+                {{ loginProblem || entryCardDesc }}
               </p>
             </div>
 
@@ -242,16 +242,18 @@
                     }}</el-button>
                   </el-form-item>
                 </el-form>
-                <div class="product-login-divider">
+                <div v-if="ssoStatus.enabled" class="product-login-divider">
                   <span>工作空间登录</span>
                 </div>
                 <el-button
+                  v-if="ssoStatus.enabled"
                   class="product-login-feishu"
-                  :loading="feishuLoading"
-                  @click="startFeishuLogin"
+                  :loading="ssoLoading"
+                  @click="startWorkspaceLogin"
                 >
                   <span class="product-login-feishu-content">
-                    <span class="product-login-feishu-logo-wrap" aria-hidden="true">
+                    <el-icon v-if="ssoStatus.provider === 'workbench'" aria-hidden="true"><Connection /></el-icon>
+                    <span v-else class="product-login-feishu-logo-wrap" aria-hidden="true">
                       <svg
                         class="product-login-feishu-logo"
                         viewBox="0 0 64 64"
@@ -271,7 +273,7 @@
                         />
                       </svg>
                     </span>
-                    <span>飞书登录</span>
+                    <span>{{ ssoStatus.provider === 'workbench' ? '通过 Elex AI 登录' : '飞书登录' }}</span>
                   </span>
                 </el-button>
               </div>
@@ -581,6 +583,7 @@ import { useI18n } from 'vue-i18n'
 import custom_small from '@/assets/svg/logo-custom_small.svg'
 import elexDataLogoUrl from '@/assets/elex_data.png'
 import { useAppearanceStoreWithOut } from '@/stores/appearance'
+import { loginProblem, rememberWorkbenchRedirect } from '@/workbench/login'
 import { AuthApi } from '@/api/login'
 import { ElMessage } from 'element-plus-secondary'
 import { resolveLoginSuccessDashboardTarget } from '@/utils/dashboardLanding'
@@ -622,9 +625,10 @@ const trialApplicationForm = ref({
 })
 const trialSubmitting = ref(false)
 const trialSubmitted = ref(false)
-const feishuLoading = ref(false)
-const feishuStatus = ref<{
+const ssoLoading = ref(false)
+const ssoStatus = ref<{
   enabled: boolean
+  provider?: 'workbench' | 'feishu'
   authorize_url?: string | null
 }>({
   enabled: false,
@@ -890,18 +894,19 @@ const goLoginSuccess = async () => {
   await router.push(await resolveLoginSuccessDashboardTarget(userStore, currentRedirect()))
 }
 
-const loadFeishuStatus = async () => {
+const loadWorkspaceLogin = async () => {
   try {
     const res: any = await AuthApi.feishuStatus(
       { redirect: currentRedirect() },
       { requestOptions: { silent: true, retryCount: 0 } }
     )
-    feishuStatus.value = {
-      enabled: Boolean(res?.enabled),
+    ssoStatus.value = {
+      enabled: Boolean(res?.enabled && res?.authorize_url),
+      provider: res?.provider,
       authorize_url: res?.authorize_url || null,
     }
   } catch {
-    feishuStatus.value = { enabled: false, authorize_url: null }
+    ssoStatus.value = { enabled: false, authorize_url: null }
   }
 }
 
@@ -911,7 +916,7 @@ const handleFeishuCallback = async () => {
   if (!code || !state || !state.includes('feishu')) {
     return false
   }
-  feishuLoading.value = true
+  ssoLoading.value = true
   try {
     const res: any = await AuthApi.feishuCallback({ code, state })
     userStore.startAuthenticatedSession(res.access_token)
@@ -929,19 +934,15 @@ const handleFeishuCallback = async () => {
     }
     return true
   } finally {
-    feishuLoading.value = false
+    ssoLoading.value = false
   }
 }
 
-const startFeishuLogin = async () => {
-  if (!feishuStatus.value.authorize_url) {
-    await loadFeishuStatus()
-  }
-  if (feishuStatus.value.authorize_url) {
-    window.location.href = feishuStatus.value.authorize_url
-    return
-  }
-  ElMessage.warning('飞书登录暂不可用，请联系管理员检查企业飞书配置')
+const startWorkspaceLogin = () => {
+  const { provider, authorize_url } = ssoStatus.value
+  if (!authorize_url) return
+  if (provider === 'workbench') rememberWorkbenchRedirect(currentRedirect())
+  window.location.assign(authorize_url)
 }
 
 const normalizeLoginBrowserUrl = async () => {
@@ -1022,7 +1023,7 @@ onMounted(async () => {
   await normalizeLoginBrowserUrl()
   const handled = await handleFeishuCallback()
   if (!handled) {
-    await loadFeishuStatus()
+    await loadWorkspaceLogin()
   }
 })
 </script>

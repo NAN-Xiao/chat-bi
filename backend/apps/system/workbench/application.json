@@ -1,0 +1,22 @@
+{
+  "app_id": "cli_6ad96992b88a533fa1d78d2175b141bf",
+  "name": "星通智数",
+  "description": "智能BI和数据分析平台",
+  "published_version": "1.0.0",
+  "permissions": [
+    "app:info",
+    "app:permissions",
+    "notification:send",
+    "offline_access",
+    "project:info",
+    "project:members",
+    "user:current_project",
+    "user:email",
+    "user:id",
+    "user:profile",
+    "user:projects"
+  ],
+  "redirect_uris": [
+    "http://10.1.5.28/callback"
+  ]
+}

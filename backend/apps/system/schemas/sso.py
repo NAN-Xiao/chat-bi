@@ -44,6 +44,7 @@ class FeishuLoginStatusDTO(BaseModel):
     类说明：FeishuLoginStatusDTO 用来描述系统管理的数据格式，让请求入参、返回结果和内部传值更清楚。
     """
     enabled: bool = False
+    provider: Literal["feishu", "workbench"] = "feishu"
     authorize_url: str | None = None
 
 

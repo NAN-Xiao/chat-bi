@@ -147,6 +147,7 @@ celerybeat.pid
 
 # Environments
 .env
+workbench.env
 .venv
 env/
 venv/
