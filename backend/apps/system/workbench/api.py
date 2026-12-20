@@ -394,3 +394,7 @@ def install_workbench(app: FastAPI) -> None:
     if urlsplit(config.redirect_uri).path != "/callback":
         raise ValueError("BI 工作台回调路径必须是 /callback")
     app.add_middleware(WorkbenchMiddleware, config=config)
+    if config.app.mcp_url:
+        from .mcp import WorkbenchMCP
+
+        app.add_middleware(WorkbenchMCP, config=config)

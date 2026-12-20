@@ -99,12 +99,13 @@ class App:
     published_version: str | None
     permissions: tuple[str, ...]
     redirect_uris: tuple[str, ...] = ()
+    mcp_url: str | None = None
 
     @classmethod
     def from_config(cls, path: str | Path) -> "App":
         data = json.loads(Path(path).read_text(encoding='utf-8'))
         return cls(data['app_id'], data['name'], data['description'], data['published_version'],
-                   tuple(data['permissions']), tuple(data.get('redirect_uris', ())))
+                   tuple(data['permissions']), tuple(data.get('redirect_uris', ())), data.get('mcp_url'))
 
     def has_permission(self, code: str) -> bool:
         """Download-time snapshot only. Every request is authorized on the server."""

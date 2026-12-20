@@ -61,6 +61,16 @@ __BACKEND_UPSTREAM_SERVERS__
             proxy_set_header X-Forwarded-Proto $scheme;
         }
 
+        location = /mcp {
+            access_log off;
+            proxy_pass http://shuzhi_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+            proxy_read_timeout 60s;
+        }
+
         location = /callback {
             access_log off;
             proxy_pass http://shuzhi_backend;

@@ -79,10 +79,14 @@ def read_visitor(config: Workbench, token: Token) -> tuple[Token, CurrentUser]:
 
 
 def subject_hash(token: Token, visitor: CurrentUser) -> str:
+    return user_subject(token.issuer, token.app_id, visitor)
+
+
+def user_subject(issuer: str, app_id: str, visitor: CurrentUser) -> str:
     uid = visitor.get('user_id') if isinstance(visitor, dict) else None
     if not isinstance(uid, str) or not uid or uid.strip() != uid:
         raise PermissionError('工作台未返回有效的用户 ID')
-    return digest(json.dumps([token.issuer, token.app_id, uid]))
+    return digest(json.dumps([issuer, app_id, uid]))
 
 
 def set_cookie(request: Request, response: Response, name: str, value: str, path: str,

@@ -30,9 +30,9 @@ def decode_bi_token(token: str) -> dict:
         )
 
 
-async def issue_session(user_id: int, *, admin_subject: str | None = None) -> str:
+async def issue_session(user_id: int, *, admin_subject: str | None = None, max_age: int = 8 * 3600) -> str:
     sid = secrets.token_urlsafe(32)
-    age = min(settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60, 8 * 3600)
+    age = min(settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60, 8 * 3600, max_age)
     claims = {"id": user_id, "aud": AUDIENCE, "sid": sid, "auth_origin": ORIGIN}
     if admin_subject:
         claims["wb_admin"] = admin_subject

@@ -266,6 +266,16 @@ server {
         try_files ${DOLLAR}uri ${DOLLAR}uri/ /index.html;
     }
 
+    location = /mcp {
+        access_log off;
+        proxy_pass http://chat_bi_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host ${DOLLAR}http_host;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+    }
+
     location = /callback {
         access_log off;
         proxy_pass http://chat_bi_backend;

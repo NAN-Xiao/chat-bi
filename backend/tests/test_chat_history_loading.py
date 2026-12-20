@@ -258,6 +258,10 @@ def test_history_loading_uses_latest_stage_logs_without_duplicate_records(
             current_assistant=None,
             with_data=False,
         )
+        selected = chat_crud.get_chat_with_records(session, 8002, _user(), None, record_id=9003)
+        missing = chat_crud.get_chat_with_records(session, 8002, _user(), None, record_id=9004)
+        assert [record["id"] for record in selected.records] == [9003]
+        assert missing.records == []
 
     assert len(chat_info.records) == 1
     assert chat_info.records[0]["id"] == 9003

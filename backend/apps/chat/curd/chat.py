@@ -1158,7 +1158,7 @@ dynamic_ds_types = [1, 3]
 
 def get_chat_with_records(session: SessionDep, chart_id: int, current_user: CurrentUser,
                           current_assistant: CurrentAssistant, with_data: bool = False,
-                          trans: Trans = None, include_record_data: bool = True) -> ChatInfo:
+                          trans: Trans = None, include_record_data: bool = True, record_id: int | None = None) -> ChatInfo:
     """
     是什么：get_chat_with_records 是一个可以复用的小步骤，负责聊天问数据和 Agent相关的一件事。
     谁调用：后端其他代码在需要这个功能时会调用它。
@@ -1271,6 +1271,9 @@ def get_chat_with_records(session: SessionDep, chart_id: int, current_user: Curr
             )).order_by(
             ChatRecord.create_time)
 
+    # 单条问数结果也沿用会话的权限校验和数据刷新，仅处理目标记录。
+    if record_id is not None:
+        stmt = stmt.where(ChatRecord.id == record_id)
     result = session.execute(stmt).all()
     record_list: list[ChatRecordResult] = []
 

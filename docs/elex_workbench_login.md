@@ -1,6 +1,6 @@
 # 星通数智接入 Elex AI
 
-工作台应用「星通智数」的 App ID 为 `cli_6ad96992b88a533fa1d78d2175b141bf`。初次接入的专属 SDK 来自已发布版本 1.0.0。这里只接入网页登录。工作台项目与 BI 工作空间相互独立，切换工作台项目不会改变 BI 权限。
+工作台应用「星通智数」的 App ID 为 `cli_6ad96992b88a533fa1d78d2175b141bf`。初次接入的专属 SDK 来自已发布版本 1.0.0。网页登录和对话 MCP 使用同一个应用。工作台项目与 BI 工作空间相互独立，切换工作台项目不会改变 BI 权限。
 
 ## 使用
 
@@ -8,6 +8,20 @@
 2. 登录 Elex AI 后，每次打开应用均通过工作台身份进入 BI。直接访问 BI 登录页时选择「通过 Elex AI 登录」。首登、重开、退出后再次进入及 BI 会话失效后重登均不发起 BI 的飞书授权。Elex AI 自身会话失效时需要重新登录工作台。
 3. 已有普通飞书账号的用户进入原账号，保留原来的工作空间、角色和看板。找不到对应账号的工作台新用户以普通成员进入示例工作空间。身份冲突时停止登录，由管理员核实。
 4. 退出 BI 只撤销当前 BI 会话。只要 Elex AI 仍处于登录状态，从应用中心再次打开即可登录。
+
+## 在 Elex AI 项目对话中问数
+
+1. 在「发现 → 第三方应用」添加「星通智数」并启用 MCP。先打开一次应用网页，完成普通成员账号关联。使用对话工具需要当前项目的 `chat.tools` 权限。
+2. 在「修仙」等项目的新对话中发送「用星通智数列出我能访问的项目，先不要发起问数」。按返回的数据源名称和 ID 确认查询对象。列出项目不消耗问数额度。
+3. 指定数据源并提出问题。工具和分页说明见 [星通数智 MCP](shuzhi_mcp_server.md)。对话不会新建 BI 账号或映射为系统管理员。
+
+### 服务地址和验证
+
+- Elex AI 当前发布的 MCP 地址为 `http://bi.elex-tech.com/mcp`。支持 HTTP 或 HTTPS 域名、IPv4 和带方括号的 IPv6，例如 `http://10.0.0.1:8080/mcp` 或 `http://[fd00::1]:8080/mcp`。一次只认一个发布地址。换址后应同步更新 BI 的 `backend/apps/system/workbench/application.json` 中的 `mcp_url`，重启 BI API，成员重新开启 MCP。协议、主机、端口和路径必须与工作台发布记录一致。应用需获得 `user:id` 权限。
+- HTTP 会明文传输短期令牌，仅用于可信内网。工作台后端须将对应来源（如 `http://bi.elex-tech.com` 或 `http://10.0.0.1:8080`）加入 `WORKBENCH_MCP_PRIVATE_ORIGINS`。不含路径，多个来源以空格分隔，保留已有项。私网 HTTPS 服务也需登记来源。工作台回调和工作台根地址仍分别沿用原配置。
+- 将 `/mcp` 精确转发到 BI API，保留原始 Host（含非默认端口）、Origin 和 Authorization。使用 HTTPS 时在入口部署可信证书。Jenkins 仅生成 Nginx 参考配置，需另行应用到宿主机。不要转发到前端页面或旧 8001 服务。
+- BI API 复用下文的工作台配置。SDK 每次向工作台核验令牌，使用核验返回的用户 ID 查找已有绑定。若请求带项目头，必须与核验返回的项目一致。业务调用使用短期 BI 会话，沿用现有工作空间、数据源、会话和问数权限，用完即撤销。无需在 Elex AI 中填写静态密钥，也不读取本机 Codex 配置。
+- 部署后分别向 BI API 和已发布入口发送不含凭据的 `POST /mcp`，保留原 Host，预期均返回 401。405 或 HTML 表示需核对网关路由。最后从实际工作台对话列出项目，核对结果与同一 BI 账号一致。
 
 ## 身份与权限
 
@@ -29,6 +43,6 @@
 
 ## 验收和回退
 
-在后端虚拟环境中将 PYTHONPATH 设为 backend，运行 `python -m pytest tests/test_workbench_login.py tests/test_feishu_sso.py`。在 frontend 执行 `npm run build`。检查两个副本健康、原登录可用、无会话读取用户资料返回 401、无效回调返回登录错误，最后验证工作台首次进入和再次打开均无 BI 飞书授权，复核原工作空间与退出失效。
+在后端虚拟环境中将 PYTHONPATH 设为 backend，运行 `python -m pytest tests/test_workbench_login.py tests/test_workbench_mcp.py tests/test_feishu_sso.py`。在 frontend 执行 `npm run build`。检查两个副本健康、原登录可用、无会话读取用户资料返回 401、无效回调返回登录错误，最后验证工作台首次进入和再次打开均无 BI 飞书授权，复核原工作空间与退出失效。
 
 本次上线的备份位于服务器 `/home/chat-bi/releases/elex-all-20261216/`，包括 Nginx 配置 `chat-bi.original`、入口 `index.original` 和变更前的账号、权限摘要 `before.json`。旧静态资源保留在原目录。上版 API 容器为 `chat-bi-api-8000-pre-all-20261216`、`chat-bi-api-8002-pre-all-20261216`。回退时逐个切回原容器，恢复入口并检查健康和上游。上版 BI 登录页的独立飞书按钮会发起飞书授权。无需更改飞书账号、工作空间成员或已有绑定。
