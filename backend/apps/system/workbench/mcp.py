@@ -81,12 +81,16 @@ class WorkbenchMCP:
         self.auth = McpAuth(config.app, config.origin, config.secret)
         resource = urlsplit(config.app.mcp_url)
         self.path = resource.path
+        allowed_hosts = [resource.netloc]
+        if resource.port is not None:
+            # 现有 API 代理使用 $host，去掉外部端口。保留 IPv6 方括号，Origin 和令牌仍匹配完整地址。
+            allowed_hosts.append(resource.netloc.rsplit(":", 1)[0])
         self.server = create_server(
             stateless_http=True,
             json_response=True,
             streamable_http_path=self.path,
             transport_security=TransportSecuritySettings(
-                allowed_hosts=[resource.netloc],
+                allowed_hosts=allowed_hosts,
                 allowed_origins=[f"{resource.scheme}://{resource.netloc}"],
             ),
         )

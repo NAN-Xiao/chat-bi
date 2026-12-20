@@ -53,8 +53,10 @@ def test_chat_mcp_http_proxy_and_account_isolation(setup, monkeypatch, origin):
     app = FastAPI()
     app.add_middleware(auth.TokenMiddleware)
     app.add_middleware(ResponseMiddleware)
-    resource = origin + "/mcp"
     published = App.from_config(Path(api.__file__).with_name("application.json"))
+    path = urlsplit(published.mcp_url).path
+    assert path == "/api/v1/mcp"
+    resource = origin + path
     monkeypatch.setattr(App, "from_config", staticmethod(lambda _: replace(published, mcp_url=resource)))
     api.install_workbench(app)
     identity = {
@@ -98,18 +100,20 @@ def test_chat_mcp_http_proxy_and_account_isolation(setup, monkeypatch, origin):
         "X-SHUZHI-TENANT-ID": "999",
         "X-SHUZHI-TOKEN": "Bearer forged",
     }
-    # Nginx 通过 HTTP 转到 API，外部域名或 IP 与非默认端口由 Host 原样传入。
-    with TestClient(app, base_url="http://127.0.0.1:8000", headers={"Host": urlsplit(origin).netloc}) as client:
+    # 模拟现有 /api/v1/ 代理的 Host，另验证直连时保留端口的情况。
+    host = urlsplit(origin).hostname
+    proxy_host = f"[{host}]" if ":" in host else host
+    with TestClient(app, base_url="http://127.0.0.1:8000", headers={"Host": proxy_host}) as client:
         for method in ("GET", "POST", "DELETE"):
-            assert client.request(method, "/mcp").status_code == 401
-        assert client.post("/mcp", headers={"Authorization": "Bearer static"}).status_code == 401
+            assert client.request(method, path).status_code == 401
+        assert client.post(path, headers={"Authorization": "Bearer static"}).status_code == 401
         assert not verifications
 
         def rpc(method, params, **extra):
             payload = {"jsonrpc": "2.0", "method": method, "params": params}
             if method != "notifications/initialized":
                 payload["id"] = "id-1"
-            return client.post("/mcp", json=payload, headers=headers | extra)
+            return client.post(path, json=payload, headers=headers | extra)
 
         init = rpc("initialize", {
             "protocolVersion": "2025-11-25", "capabilities": {},
@@ -123,6 +127,8 @@ def test_chat_mcp_http_proxy_and_account_isolation(setup, monkeypatch, origin):
             "list_datasources", "list_chats", "get_chat_history", "start_chat", "ask_question", "get_result"
         }
         assert len(verifications) == 3 and not claims
+        assert rpc("tools/list", {}, Host=urlsplit(origin).netloc).status_code == 200
+        assert rpc("tools/list", {}, Host=proxy_host + ":9999").status_code == 421
         assert rpc("tools/list", {}, Origin="https://other.example").status_code == 403
         assert rpc("tools/list", {}, Host="other.example").status_code == 421
         params = {"name": "list_datasources", "arguments": {}}
@@ -145,9 +151,11 @@ def test_chat_mcp_http_proxy_and_account_isolation(setup, monkeypatch, origin):
 def test_published_http_resource_matches_the_issued_ticket():
     published = App.from_config(Path(api.__file__).with_name("application.json"))
     service = {"key": published.app_id, "release": "current", "mcp_url": published.mcp_url}
-    issued = {"resource": "http://bi.elex-tech.com/mcp", "expires_in": 300, "access_token": "mcp1_fixture"}
+    issued = {"resource": "http://bi.elex-tech.com/api/v1/mcp", "expires_in": 300, "access_token": "mcp1_fixture"}
     transport = httpx.MockTransport(lambda _: httpx.Response(200, json=issued))
     with httpx.Client(base_url="https://workbench.example", transport=transport) as client:
         assert access(client, service).resource == published.mcp_url
         with pytest.raises(ValueError, match="服务地址已变更"):
-            access(client, {**service, "mcp_url": "https://bi.elex-tech.com/mcp"})
+            access(client, {**service, "mcp_url": "https://bi.elex-tech.com/api/v1/mcp"})
+        with pytest.raises(ValueError, match="服务地址已变更"):
+            access(client, {**service, "mcp_url": "http://bi.elex-tech.com/mcp"})

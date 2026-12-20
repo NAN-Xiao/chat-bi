@@ -17,11 +17,11 @@
 
 ### 服务地址和验证
 
-- Elex AI 当前发布的 MCP 地址为 `http://bi.elex-tech.com/mcp`。支持 HTTP 或 HTTPS 域名、IPv4 和带方括号的 IPv6，例如 `http://10.0.0.1:8080/mcp` 或 `http://[fd00::1]:8080/mcp`。一次只认一个发布地址。换址后应同步更新 BI 的 `backend/apps/system/workbench/application.json` 中的 `mcp_url`，重启 BI API，成员重新开启 MCP。协议、主机、端口和路径必须与工作台发布记录一致。应用需获得 `user:id` 权限。
+- 在 Elex AI「应用接入 → 网页应用」将 MCP 服务地址设为 `http://bi.elex-tech.com/api/v1/mcp` 并发布。桌面端主页和登录回调不变。BI API 从 `backend/apps/system/workbench/application.json` 的 `mcp_url` 读取地址，协议、主机、端口和路径必须与工作台发布记录一致。也支持 HTTPS、IPv4 和 IPv6，例如 `http://10.0.0.1:8080/api/v1/mcp` 或 `http://[fd00::1]:8080/api/v1/mcp`。换址后部署新版 BI API，成员在「发现」重新开启 MCP。应用需获得 `user:id` 权限。
 - HTTP 会明文传输短期令牌，仅用于可信内网。工作台后端须将对应来源（如 `http://bi.elex-tech.com` 或 `http://10.0.0.1:8080`）加入 `WORKBENCH_MCP_PRIVATE_ORIGINS`。不含路径，多个来源以空格分隔，保留已有项。私网 HTTPS 服务也需登记来源。工作台回调和工作台根地址仍分别沿用原配置。
-- 将 `/mcp` 精确转发到 BI API，保留原始 Host（含非默认端口）、Origin 和 Authorization。使用 HTTPS 时在入口部署可信证书。Jenkins 仅生成 Nginx 参考配置，需另行应用到宿主机。不要转发到前端页面或旧 8001 服务。
+- `/api/v1/mcp` 复用现有 `/api/v1/` 转发规则，直接进入 BI API，无需单独配置 Nginx 或启用旧 8001 服务。代理会去掉 Host 中的端口，BI 同时接受登记的完整主机和同一主机的无端口形式。Origin 和令牌资源仍按发布地址校验。
 - BI API 复用下文的工作台配置。SDK 每次向工作台核验令牌，使用核验返回的用户 ID 查找已有绑定。若请求带项目头，必须与核验返回的项目一致。业务调用使用短期 BI 会话，沿用现有工作空间、数据源、会话和问数权限，用完即撤销。无需在 Elex AI 中填写静态密钥，也不读取本机 Codex 配置。
-- 部署后分别向 BI API 和已发布入口发送不含凭据的 `POST /mcp`，保留原 Host，预期均返回 401。405 或 HTML 表示需核对网关路由。最后从实际工作台对话列出项目，核对结果与同一 BI 账号一致。
+- 部署后分别向 BI API 和已发布入口发送不含凭据的 `POST /api/v1/mcp`，保留原 Host，预期均返回 401。405 或 HTML 表示需核对网关路由。最后从实际工作台对话列出项目，核对结果与同一 BI 账号一致。
 
 ## 身份与权限
 
