@@ -18,8 +18,8 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from apps.mcp.personal import personal_signature
-from apps.mcp.server import client_factory, create_server
+from apps.mcp.personal import PersonalAccess, target_workspace, verify_personal_key
+from apps.mcp.server import ToolTarget, client_factory, create_server
 from apps.system.models.user import UserModel
 from common.core.config import settings
 from common.core.db import engine
@@ -61,13 +61,37 @@ def internal_client(app: ASGIApp, headers: dict[str, str]) -> httpx.AsyncClient:
     )
 
 
-def personal_headers(secret: str) -> dict[str, str]:
+def personal_access(secret: str) -> PersonalAccess:
     with Session(engine) as db:
-        return {"X-SHUZHI-ASK-TOKEN": personal_signature(db, secret)}
+        return verify_personal_key(db, secret)
 
 
 @asynccontextmanager
-async def business_client(app: ASGIApp, subject: str):
+async def personal_client(app: ASGIApp, access: PersonalAccess, target: ToolTarget):
+    def resolve():
+        with Session(engine) as db:
+            return target_workspace(db, access.uid, target)
+
+    tenant_id = None
+    if target.datasource_id is not None or target.chat_id is not None:
+        try:
+            tenant_id = await run_in_threadpool(resolve)
+        except SQLAlchemyError as exc:
+            logging.getLogger(__name__).warning("MCP 工作空间查询失败：%s", type(exc).__name__)
+            raise ToolError("暂时无法核对工作空间，请稍后重试。") from None
+
+    async def scoped_api(scope: Scope, receive: Receive, send: Send):
+        # 只在进程内传递已核对的账号和目标空间，不能用 HTTP 头或普通 API 签名指定。
+        await app({**scope, "shuzhi.personal_mcp": (access.uid, tenant_id)}, receive, send)
+
+    async with internal_client(scoped_api, {"X-SHUZHI-ASK-TOKEN": access.signature}) as client:
+        yield client
+
+
+@asynccontextmanager
+async def business_client(app: ASGIApp, subject: str, target: ToolTarget):
+    if target.workspace_id is not None:
+        raise ToolError("工作台短期票据沿用当前工作空间，请省略 workspace_id。")
     try:
         uid = await run_in_threadpool(existing_user, subject)
         token = await issue_session(uid, max_age=60)
@@ -135,7 +159,7 @@ class WorkbenchMCP:
         if not match:
             return await self.protected(scope, receive, send)
         try:
-            headers = await run_in_threadpool(personal_headers, match[1])
+            access = await run_in_threadpool(personal_access, match[1])
         except PermissionError:
             challenge = {"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"}
             return await Response(status_code=401, headers=challenge)(scope, receive, send)
@@ -143,7 +167,7 @@ class WorkbenchMCP:
             logging.getLogger(__name__).warning("MCP 个人密钥校验失败：%s", type(exc).__name__)
             return await Response(status_code=503)(scope, receive, send)
         clean = [(k, v) for k, v in scope["headers"] if k.lower() != b"authorization"]
-        await self.serve({**scope, "headers": clean}, receive, send, partial(internal_client, self.app, headers))
+        await self.serve({**scope, "headers": clean}, receive, send, partial(personal_client, self.app, access))
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "lifespan":

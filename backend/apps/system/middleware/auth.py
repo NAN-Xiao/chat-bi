@@ -24,6 +24,7 @@ from apps.system.crud.tenant import (
     ensure_user_sample_workspace_membership,
     get_active_tenant,
     resolve_current_tenant,
+    user_belongs_to_tenant,
     validate_tenant_security_policy,
 )
 from apps.system.crud.user import get_user_by_account, get_user_info
@@ -275,6 +276,33 @@ class TokenMiddleware(BaseHTTPMiddleware):
         request.state.current_tenant = context
         return attach_tenant_context(user, context)
 
+    def _api_key_workspace(self, request: Request, session: Session, user: UserInfoDTO,
+                           key: ApiKeyModel, bound_tenant_id: int | None):
+        is_mcp = request.scope.get("path", "").startswith(f"{settings.API_V1_STR}/project-mcp/")
+        personal = request.scope.get("shuzhi.personal_mcp") if is_mcp else None
+        tenant_id = bound_tenant_id
+        if personal is not None:
+            # 签名仍绑定原密钥。只有进程内的个人 MCP 能选择目标空间，不能自动加入空间。
+            verified_uid, target = personal
+            if target is not None:
+                tenant_id = target
+            if (verified_uid != key.uid or user.id != key.uid or is_platform_admin(user)
+                    or not user_belongs_to_tenant(session, user.id, tenant_id)):
+                return False, "MCP workspace access denied!"
+            request.state.personal_mcp = True
+        else:
+            changed = bool(auto_assign_tenants_by_email_domain(session, user))
+            changed = bool(ensure_user_sample_workspace_membership(session, user)) or changed
+            if changed:
+                session.commit()
+        user = self._attach_tenant(
+            request, session, user, tenant_id, allow_header_tenant_override=not bool(key.tenant_id),
+        )
+        expected = tenant_id if personal is not None else key.tenant_id
+        if is_mcp and user.tenant_id != expected:
+            return False, "MCP credential workspace mismatch!"
+        return True, user
+
     async def validateAskToken(self, request: Request, askToken: str | None, trans: I18n):
         """
         是什么：TokenMiddleware.validateAskToken 是 TokenMiddleware 里的一个步骤，帮它完成系统管理相关的一件事。
@@ -327,22 +355,7 @@ class TokenMiddleware(BaseHTTPMiddleware):
                 if session_user.status != 1:
                     message = trans('i18n_login.user_disable', msg = trans('i18n_concat_admin'))
                     raise Exception(message)
-                changed = bool(auto_assign_tenants_by_email_domain(session, session_user))
-                changed = bool(ensure_user_sample_workspace_membership(session, session_user)) or changed
-                if changed:
-                    session.commit()
-                session_user = self._attach_tenant(
-                    request,
-                    session,
-                    session_user,
-                    bound_tenant_id,
-                    allow_header_tenant_override=not bool(api_key_tenant_id),
-                )
-                # 网页允许切换到另一个可用空间，MCP 密钥只能访问签发时的空间。
-                if (request.scope.get("path", "").startswith(f"{settings.API_V1_STR}/project-mcp/")
-                        and api_key_tenant_id != session_user.tenant_id):
-                    return False, "MCP credential workspace mismatch!"
-                return True, session_user
+                return self._api_key_workspace(request, session, session_user, api_key_model, bound_tenant_id)
         except Exception as e:
             msg = str(e)
             AppLogUtil.exception(f"Token validation error: {msg}")

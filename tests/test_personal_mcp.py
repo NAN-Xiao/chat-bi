@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import secrets
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -18,14 +19,16 @@ from apps.system.api import apikey
 from apps.system.middleware import auth
 from apps.system.models.system_model import ApiKeyModel
 from apps.system.models.tenant import TenantModel, TenantUserModel
+from apps.system.schemas.permission import RequestContextMiddleware
 from apps.system.workbench import api, mcp
 from apps.system.workbench.workbench_sdk import App
+from common.audit.schemas.request_context import RequestContextMiddlewareCommon
 from common.core.response_middleware import ResponseMiddleware
 from test_workbench_login import setup as setup
 
 
 @pytest.fixture
-def personal(setup, monkeypatch):
+def personal_app(setup, monkeypatch):
     _, _, engine = setup
     with engine.begin() as connection:
         connection.connection.create_function("sha256", 1, lambda data: hashlib.sha256(data).digest())
@@ -55,8 +58,15 @@ def personal(setup, monkeypatch):
     app = FastAPI()
     app.add_middleware(auth.TokenMiddleware)
     app.add_middleware(ResponseMiddleware)
+    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(RequestContextMiddlewareCommon)
     api.install_workbench(app)
-    target = urlsplit(App.from_config(Path(api.__file__).with_name("application.json")).mcp_url)
+    return app, engine, secret, access
+
+
+@pytest.fixture
+def personal(personal_app):
+    app, engine, secret, access = personal_app
     calls = []
 
     @app.get("/api/v1/project-mcp/datasource/accessible/list")
@@ -67,6 +77,13 @@ def personal(setup, monkeypatch):
         assert secret not in str(request.headers)
         return [{"id": 7, "name": "本人项目", "configuration": "private"}]
 
+    with rpc_client(app, secret, access) as rpc:
+        yield rpc, engine, calls
+
+
+@contextmanager
+def rpc_client(app, secret, access):
+    target = urlsplit(App.from_config(Path(api.__file__).with_name("application.json")).mcp_url)
     headers = {
         "Accept": "application/json, text/event-stream",
         "Authorization": "Bearer " + secret,
@@ -83,7 +100,7 @@ def personal(setup, monkeypatch):
             assert secret not in response.text and access not in response.text
             return response
 
-        yield rpc, engine, calls
+        yield rpc
 
 
 def test_personal_mcp_connect_and_call(personal):

@@ -3,6 +3,7 @@
 import os
 import time
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Annotated, Any, AsyncContextManager, Callable
 
 import httpx
@@ -17,6 +18,14 @@ CREATE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHi
 Offset = Annotated[int, Field(ge=0)]
 Limit = Annotated[int, Field(ge=1, le=100)]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+WorkspaceId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=32)]
+
+
+@dataclass(frozen=True)
+class ToolTarget:
+    datasource_id: int | None = None
+    workspace_id: str | None = None
+    chat_id: int | None = None
 
 
 def api_key_signature(access: str, secret: str, tenant_id: int | None) -> str:
@@ -50,7 +59,9 @@ def _headers() -> dict[str, str]:
     return headers
 
 
-def _standalone_client() -> httpx.AsyncClient:
+def _standalone_client(target: ToolTarget) -> httpx.AsyncClient:
+    if target.workspace_id is not None:
+        raise ToolError("独立客户端使用配置的工作空间，请省略 workspace_id。")
     base = os.getenv("SHUZHI_API_URL", "http://127.0.0.1:8000/api/v1").rstrip("/")
     url = httpx.URL(base)
     local = url.scheme == "http" and url.host in {"localhost", "127.0.0.1", "::1"}
@@ -59,15 +70,15 @@ def _standalone_client() -> httpx.AsyncClient:
     return httpx.AsyncClient(base_url=url, headers=_headers(), timeout=35, trust_env=False)
 
 
-client_factory: ContextVar[Callable[[], AsyncContextManager[httpx.AsyncClient]]] = ContextVar(
+client_factory: ContextVar[Callable[[ToolTarget], AsyncContextManager[httpx.AsyncClient]]] = ContextVar(
     "shuzhi_api_client", default=_standalone_client
 )
 
 
-async def _api(path: str, *, body: dict | None = None, **params: Any) -> Any:
+async def _api(path: str, target: ToolTarget, *, body: dict | None = None, **params: Any) -> Any:
     try:
         factory = client_factory.get()
-        async with factory() as client:
+        async with factory(target) as client:
             response = await client.request(
                 "POST" if body is not None else "GET", f"project-mcp/{path}", json=body, params=params
             )
@@ -104,22 +115,30 @@ def _page(items: list, offset: int, limit: int) -> dict:
 
 
 async def list_datasources(offset: Offset = 0, limit: Limit = 50) -> dict[str, Any]:
-    """列出当前智数工作空间内本人明确加入的项目。用 id 作为 datasource_id。"""
-    sources = await _api("datasource/accessible/list")
+    """列出本人已加入的项目。个人密钥覆盖有权访问的工作空间。用 id 作为 datasource_id。"""
+    sources = await _api("datasource/accessible/list", ToolTarget())
     fields = ("id", "name", "description", "type", "status")
-    return _page([{k: source.get(k) for k in fields} for source in sources], offset, limit)
+    items = []
+    for source in sources:
+        item = {k: source.get(k) for k in fields}
+        if "workspace_id" in source:
+            item.update(workspace_id=source["workspace_id"], workspace_name=source["workspace_name"])
+        items.append(item)
+    return _page(items, offset, limit)
 
 
-async def list_chats(datasource_id: PositiveInt, offset: Offset = 0, limit: Limit = 20) -> dict[str, Any]:
-    """列出该项目下本人的会话，按创建时间倒序排列。用 id 作为 chat_id。"""
-    chats = await _api("chat/list", datasource_id=datasource_id)
+async def list_chats(
+    datasource_id: PositiveInt, offset: Offset = 0, limit: Limit = 20, workspace_id: WorkspaceId | None = None,
+) -> dict[str, Any]:
+    """列出该项目下本人的会话。项目在多个空间时传 list_datasources 返回的 workspace_id。"""
+    chats = await _api("chat/list", ToolTarget(datasource_id, workspace_id), datasource_id=datasource_id)
     fields = ("id", "brief", "create_time")
     return _page([{k: chat.get(k) for k in fields} for chat in chats], offset, limit)
 
 
 async def get_chat_history(chat_id: PositiveInt, offset: Offset = 0, limit: Limit = 20) -> dict[str, Any]:
     """按最新优先列出会话中的问题和 record_id。用 get_result 取具体结果。"""
-    chat = await _api(f"chat/{chat_id}", include_record_data=False)
+    chat = await _api(f"chat/{chat_id}", ToolTarget(chat_id=chat_id), include_record_data=False)
     records = [
         {"record_id": r["id"], "question": r.get("question"), "finished": r.get("finish")}
         for r in reversed(chat["records"])
@@ -128,9 +147,10 @@ async def get_chat_history(chat_id: PositiveInt, offset: Offset = 0, limit: Limi
     return _page(records, offset, limit)
 
 
-async def start_chat(datasource_id: PositiveInt) -> dict[str, Any]:
-    """在指定项目中创建并保存一个新会话，返回 chat_id。追问请复用已有会话。"""
-    chat = await _api("chat/start", body={"datasource": datasource_id, "origin": 1})
+async def start_chat(datasource_id: PositiveInt, workspace_id: WorkspaceId | None = None) -> dict[str, Any]:
+    """在项目中创建会话。项目在多个空间时传 list_datasources 返回的 workspace_id，追问复用 chat_id。"""
+    chat = await _api("chat/start", ToolTarget(datasource_id, workspace_id),
+                      body={"datasource": datasource_id, "origin": 1})
     return {"chat_id": chat["id"], "datasource_id": datasource_id}
 
 
@@ -142,7 +162,7 @@ async def ask_question(
     if data_skill_id is not None:
         body["data_skill_id"] = data_skill_id
     # ChatFinishStep.QUERY_DATA，复用前端任务队列，省去图表生成。
-    task = await _api("chat/question/task", body=body, finish_step=2)
+    task = await _api("chat/question/task", ToolTarget(chat_id=chat_id), body=body, finish_step=2)
     return {"chat_id": chat_id, "record_id": task["record_id"], "status": task["status"]}
 
 
@@ -150,7 +170,8 @@ async def get_result(
     chat_id: PositiveInt, record_id: PositiveInt, offset: Offset = 0, limit: Limit = 50
 ) -> dict[str, Any]:
     """查询任务和分页数据。pending/running 时稍后重查，next_offset 非空时可取下一页。"""
-    task = await _api(f"chat/record/{record_id}/task", chat_id=chat_id)
+    target = ToolTarget(chat_id=chat_id)
+    task = await _api(f"chat/record/{record_id}/task", target, chat_id=chat_id)
     result = {"chat_id": chat_id, "record_id": record_id, "status": task["status"]}
     if task["status"] in ("pending", "running"):
         return result
@@ -159,7 +180,7 @@ async def get_result(
 
     # 已结束的记录（含业务错误）在 task 接口均标记 succeeded，需再次检查记录。
     # 使用与页面相同的权限刷新逻辑，避免直接返回旧的分析文本或缓存数据。
-    chat = await _api(f"chat/{chat_id}", include_record_data=True, record_id=record_id)
+    chat = await _api(f"chat/{chat_id}", target, include_record_data=True, record_id=record_id)
     record = next((r for r in chat["records"] if r["id"] == record_id and not r.get("first_chat")), None)
     if not record:
         raise ToolError("该会话中没有这条问数记录。")

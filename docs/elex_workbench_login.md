@@ -17,11 +17,13 @@
 
 ### 在个人 MCP 中使用数智 API 密钥
 
-1. 在数智切换到目标工作空间，打开个人中心的 API Key 管理，为个人 MCP 单独创建一对密钥。
+1. 在本人已加入的任一数智工作空间打开个人中心的 API Key 管理，为个人 MCP 单独创建一对密钥。已有有效密钥可以直接使用，无需为每个空间重新创建。
 2. 在 Elex AI「设置 → 个人 → 个人 MCP」添加连接。服务 URL 填 `http://bi.elex-tech.com/api/v1/mcp`，认证方式选 Bearer Token，访问令牌只填 **Secret Key** 原值，省略 `Bearer ` 前缀。Access Key、应用 App Secret 和网页登录地址都不能用作该令牌。HTTP 会明文传输长期密钥，仅限可信内网，支持 HTTPS 的部署优先使用 HTTPS。
-3. 保存并连接后，应能读取六个工具。调用 `list_datasources` 核对本人在该工作空间已加入的项目。要撤销访问，在数智停用或删除这组密钥。更换时用新 Secret Key 更新个人连接。
+3. 保存并连接后，应能读取六个工具。调用 `list_datasources` 可跨工作空间查看本人已加入的项目。列表中的 `workspace_name` 和 `workspace_id` 分别是空间名称和公开编号。一个项目对应多个可用空间时，用列表中的 `workspace_id` 指定在哪个空间查看或新建会话。已有会话自动使用原空间的权限和问数额度。
 
-个人连接使用数智密钥所属账号，无需工作台签发票据或在「发现」启用应用。不要把个人密钥配在项目或全局共享连接。服务端逐次核对密钥、账号、工作空间和成员状态，只将短期签名交给内部业务接口。工作台项目头不能切换数智身份或工作空间。工作台票据仍由 SDK 在线验证，两种方式均沿用数智项目成员权限。停用其中一种凭据不会撤销另一种。
+个人连接使用密钥所属数智账号，无需在「发现」启用应用。**已有个人密钥也能跨空间使用，切勿配置到项目或全局共享连接。** 密钥、账号和签发空间的成员资格必须持续有效。要撤销访问，在签发空间停用或删除该密钥。更换时用新 Secret Key 更新个人连接。
+
+服务端逐次核对目标空间的启用状态、本人工作空间成员资格和登录策略。工作空间管理员也只能查询本人已明确加入的项目。普通 API 签名仍受原密钥空间限制，工作台短期票据仍由 SDK 在线核验并使用用户当前空间。更改请求头不能切换个人 MCP 的账号或授权范围。
 
 ### 服务地址和验证
 
@@ -52,7 +54,7 @@
 
 ## 验收和回退
 
-只核对 MCP 双认证时，在仓库根目录使用后端虚拟环境，将 `PYTHONPATH` 设为 `backend`，运行 `python -m pytest tests/test_personal_mcp.py tests/test_workbench_mcp.py tests/test_mcp_project_membership.py tests/test_apikey_tenant_scope.py backend/tests/test_shuzhi_mcp_server.py`。用例使用隔离账号和模拟的工作台票据核验服务。部署后分别用个人连接和已发布应用读取工具目录、列出项目，不提交问数。
+只核对 MCP 双认证时，在仓库根目录使用后端虚拟环境，将 `PYTHONPATH` 设为 `backend`，运行 `python -m pytest tests/test_personal_mcp.py tests/test_personal_mcp_workspaces.py tests/test_workbench_mcp.py tests/test_mcp_project_membership.py tests/test_apikey_tenant_scope.py backend/tests/test_shuzhi_mcp_server.py`。用例使用隔离账号和模拟的工作台票据核验服务。部署后分别用个人连接和已发布应用读取工具目录、列出项目，不提交问数。
 
 在后端虚拟环境中将 PYTHONPATH 设为 backend，运行 `python -m pytest tests/test_workbench_login.py tests/test_workbench_mcp.py tests/test_feishu_sso.py`。在 frontend 执行 `npm run build`。检查两个副本健康、原登录可用、无会话读取用户资料返回 401、无效回调返回登录错误，最后验证工作台首次进入和再次打开均无 BI 飞书授权，复核原工作空间与退出失效。
 
