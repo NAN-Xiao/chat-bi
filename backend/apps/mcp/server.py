@@ -64,7 +64,9 @@ async def _api(path: str, *, body: dict | None = None, **params: Any) -> Any:
     try:
         factory = client_factory.get()
         async with factory() as client:
-            response = await client.request("POST" if body is not None else "GET", path, json=body, params=params)
+            response = await client.request(
+                "POST" if body is not None else "GET", f"project-mcp/{path}", json=body, params=params
+            )
     except httpx.InvalidURL:
         raise ToolError("SHUZHI_API_URL 格式无效。") from None
     except httpx.RequestError:
@@ -74,7 +76,7 @@ async def _api(path: str, *, body: dict | None = None, **params: Any) -> Any:
     if not response.is_success:
         reason = {
             401: "凭据无效或已过期",
-            403: "无权访问该工作空间或资源",
+            403: "无权访问该资源，请确认已加入对应的智数工作空间和项目",
             404: "资源不存在或 API 地址不正确",
             429: "请求过于频繁或额度不足",
         }.get(response.status_code, "请求未成功，请检查参数或服务状态")
@@ -98,7 +100,7 @@ def _page(items: list, offset: int, limit: int) -> dict:
 
 
 async def list_datasources(offset: Offset = 0, limit: Limit = 50) -> dict[str, Any]:
-    """列出当前工作空间内可访问的项目。用 id 作为 datasource_id。"""
+    """列出当前智数工作空间内本人明确加入的项目。用 id 作为 datasource_id。"""
     sources = await _api("datasource/accessible/list")
     fields = ("id", "name", "description", "type", "status")
     return _page([{k: source.get(k) for k in fields} for source in sources], offset, limit)
@@ -144,7 +146,7 @@ async def get_result(
     chat_id: PositiveInt, record_id: PositiveInt, offset: Offset = 0, limit: Limit = 50
 ) -> dict[str, Any]:
     """查询任务和分页数据。pending/running 时稍后重查，next_offset 非空时可取下一页。"""
-    task = await _api(f"chat/record/{record_id}/task")
+    task = await _api(f"chat/record/{record_id}/task", chat_id=chat_id)
     result = {"chat_id": chat_id, "record_id": record_id, "status": task["status"]}
     if task["status"] in ("pending", "running"):
         return result

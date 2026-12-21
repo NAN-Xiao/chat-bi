@@ -23,13 +23,14 @@ from apps.chat.models.chat_model import CreateChat, ChatRecord, RenameChat, Chat
 from apps.chat.task.llm import LLMService
 from apps.chat.task_events import bind_chat_record_task, get_chat_record_task_id, get_chat_task_events
 from apps.datasource.crud.permission import has_datasource_access
+from apps.mcp import project_api
 from apps.system.crud.tenant import TENANT_ADMIN_ROLES, normalize_tenant_role
 from apps.system.crud.tenant_usage import check_tenant_usage_quota
 from apps.system.crud.user import is_platform_admin
 from apps.system.schemas.business_access import require_chatbi_business_user
 from apps.system.schemas.access_context import require_current_tenant_id
 from apps.swagger.i18n import PLACEHOLDER_PREFIX
-from apps.system.schemas.permission import AppPermission, require_permissions
+from apps.system.schemas.permission import AppPermission, RequestContext, require_permissions
 from common.core.deps import CurrentAssistant, SessionDep, CurrentUser, Trans
 from common.core.task_queue import enqueue_task, get_task
 from common.core.task_registry import register_builtin_tasks
@@ -257,6 +258,7 @@ async def _tenant_rate_limit_response(
     )
 
 
+@project_api.router.get("/chat/list", response_model=List[Chat], dependencies=[Depends(project_api.check_list)])
 @router.get("/list", response_model=List[Chat], summary=f"{PLACEHOLDER_PREFIX}get_chat_list")
 async def chats(session: SessionDep, current_user: CurrentUser,
                 datasource_id: Optional[int] = Query(None, description=f"{PLACEHOLDER_PREFIX}ds_id")):
@@ -270,6 +272,7 @@ async def chats(session: SessionDep, current_user: CurrentUser,
     return list_chats(session, current_user, datasource_id)
 
 
+@project_api.router.get("/chat/{chart_id}", response_model=ChatInfo, dependencies=[Depends(project_api.check_history)])
 @router.get("/{chart_id}", response_model=ChatInfo, summary=f"{PLACEHOLDER_PREFIX}get_chat")
 async def get_chat(session: SessionDep, current_user: CurrentUser, chart_id: int, current_assistant: CurrentAssistant,
                    trans: Trans,
@@ -490,6 +493,7 @@ async def delete(session: SessionDep, current_user: CurrentUser, chart_id: int, 
         )
 
 
+@project_api.router.post("/chat/start", response_model=ChatInfo, dependencies=[Depends(project_api.check_start)])
 @router.post("/start", response_model=ChatInfo, summary=f"{PLACEHOLDER_PREFIX}start_chat")
 @require_permissions(permission=AppPermission(type='ds', keyExpression="create_chat_obj.datasource"))
 @system_log(LogConfig(
@@ -655,6 +659,7 @@ def _can_read_chat_task(task: dict[str, Any], current_user: CurrentUser) -> bool
     return is_platform_admin(current_user) or tenant_role in TENANT_ADMIN_ROLES
 
 
+@project_api.router.post("/chat/question/task", dependencies=[Depends(project_api.check_question)])
 @router.post("/question/task", summary=f"{PLACEHOLDER_PREFIX}ask_question")
 @require_permissions(permission=AppPermission(type='chat', keyExpression="request_question.chat_id"))
 async def start_question_task(session: SessionDep, current_user: CurrentUser, request_question: ChatQuestionBase,
@@ -688,10 +693,12 @@ async def start_question_task(session: SessionDep, current_user: CurrentUser, re
         raise HTTPException(status_code=400, detail=str(exc))
     llm_service = await LLMService.create(session, current_user, question, current_assistant, embedding=True)
     record = llm_service.init_record(session=session)
+    mcp_project = getattr(RequestContext.get_request().state, "mcp_datasource_id", None)
     try:
         task = await enqueue_task(
             "chat.smart_qa",
             {
+                **({"mcp_datasource_id": mcp_project} if mcp_project is not None else {}),
                 "question": question.question,
                 "chat_id": question.chat_id,
                 "custom_prompt_id": question.custom_prompt_id,
@@ -767,6 +774,7 @@ async def get_question_task_events(current_user: CurrentUser,
     }
 
 
+@project_api.router.get("/chat/record/{chat_record_id}/task", dependencies=[Depends(project_api.check_task)])
 @router.get("/record/{chat_record_id}/task", summary=f"{PLACEHOLDER_PREFIX}get_chat_record_task")
 async def get_chat_record_task(session: SessionDep, current_user: CurrentUser,
                                chat_record_id: int = Path(..., description="Chat record id")):

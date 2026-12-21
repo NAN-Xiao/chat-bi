@@ -14,6 +14,7 @@ from apps.datasource.api import (
 )
 from apps.external_mcp import api as external_mcp_api
 from apps.knowledge_base.api import knowledge_base
+from apps.mcp import project_api
 from apps.roi_dashboard import api as roi_dashboard_api
 from apps.settings.api import base
 from apps.system.api import (
@@ -48,6 +49,7 @@ api_router.include_router(datasource.router)
 api_router.include_router(external_mcp_api.router)
 api_router.include_router(permission.router)
 api_router.include_router(chat.router)
+api_router.include_router(project_api.router)
 api_router.include_router(dashboard_api.router)
 api_router.include_router(dashboard_api.platform_router)
 api_router.include_router(dashboard_api.platform_delegate_router)

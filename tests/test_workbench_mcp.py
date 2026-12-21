@@ -82,7 +82,7 @@ def test_chat_mcp_http_proxy_and_account_isolation(setup, monkeypatch, origin):
 
     monkeypatch.setattr(httpx.AsyncClient, "post", verify)
 
-    @app.get("/api/v1/datasource/accessible/list")
+    @app.get("/api/v1/project-mcp/datasource/accessible/list")
     async def accessible(request: Request):
         assert request.state.current_user.id == 42
         assert "authorization" not in request.headers

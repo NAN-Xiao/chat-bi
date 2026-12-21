@@ -152,17 +152,17 @@ def test_stdio_workflow():
             thread.join()
 
     assert requests[:8] == [
-        ("GET", "/api/v1/datasource/accessible/list", None),
-        ("GET", "/api/v1/chat/list?datasource_id=7", None),
-        ("POST", "/api/v1/chat/start", {"datasource": 7, "origin": 1}),
+        ("GET", "/api/v1/project-mcp/datasource/accessible/list", None),
+        ("GET", "/api/v1/project-mcp/chat/list?datasource_id=7", None),
+        ("POST", "/api/v1/project-mcp/chat/start", {"datasource": 7, "origin": 1}),
         (
             "POST",
-            "/api/v1/chat/question/task?finish_step=2",
+            "/api/v1/project-mcp/chat/question/task?finish_step=2",
             {"chat_id": 21, "question": "昨日新增？", "data_skill_id": 8},
         ),
-        ("GET", "/api/v1/chat/record/42/task", None),
-        ("GET", "/api/v1/chat/21?include_record_data=false", None),
-        ("GET", "/api/v1/chat/record/42/task", None),
-        ("GET", "/api/v1/chat/21?include_record_data=true&record_id=42", None),
+        ("GET", "/api/v1/project-mcp/chat/record/42/task?chat_id=21", None),
+        ("GET", "/api/v1/project-mcp/chat/21?include_record_data=false", None),
+        ("GET", "/api/v1/project-mcp/chat/record/42/task?chat_id=21", None),
+        ("GET", "/api/v1/project-mcp/chat/21?include_record_data=true&record_id=42", None),
     ]
     assert len(requests) == 11

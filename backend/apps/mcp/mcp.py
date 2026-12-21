@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from apps.chat.api.chat import create_chat, question_answer_inner
 from apps.chat.models.chat_model import ChatMcp, CreateChat, ChatStart, McpQuestion, McpAssistant, ChatQuestion, \
     ChatFinishStep, McpDs
-from apps.datasource.crud.datasource import get_datasource_list
+from apps.mcp.project_access import member_projects, require_chat_project
 from apps.system.crud.user import apply_user_role_flags, authenticate
 from apps.system.crud.user import get_db_user
 from apps.system.models.user import UserModel
@@ -167,7 +167,7 @@ async def datasource_list(session: SessionDep, trans: Trans, mcp_ds: McpDs):
     做了什么：把MCP 服务里这一步需要处理的内容整理好，交给后面的代码继续用。
     """
     session_user = get_user(session, mcp_ds.token)
-    ds_list = get_datasource_list(session=session, user=session_user)
+    ds_list = member_projects(session, session_user)
     result = []
     for item in ds_list:
         dic = item.model_dump()
@@ -212,6 +212,7 @@ async def mcp_question(session: SessionDep, trans: Trans, chat: McpQuestion):
         else:
             raise HTTPException(status_code=400, detail="Invalid datasource ID")
 
+    ds_id = require_chat_project(session, session_user, chat.chat_id, initial_project_id=ds_id)
     mcp_chat = ChatMcp(token=chat.token, chat_id=chat.chat_id, question=chat.question, datasource_id=ds_id)
 
     return await question_answer_inner(session=session, current_user=session_user, request_question=mcp_chat,

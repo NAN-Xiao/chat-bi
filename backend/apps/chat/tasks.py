@@ -6,9 +6,11 @@ from fastapi import HTTPException
 from sqlalchemy import and_
 from sqlmodel import Session, select
 
+from apps.chat.curd.chat import save_error_message
 from apps.chat.models.chat_model import ChatFinishStep, ChatQuestion, ChatRecord, QuickCommand
 from apps.chat.task.llm import LLMService
 from apps.chat.task_events import append_chat_task_event, bind_chat_record_task
+from apps.mcp.project_access import require_queued_project
 from apps.system.crud.tenant import normalize_tenant_role
 from apps.system.crud.user import apply_user_role_flags
 from apps.system.models.user import UserModel
@@ -205,6 +207,8 @@ async def smart_qa_task(payload: dict[str, Any]) -> dict[str, Any]:
     try:
         with Session(engine) as session:
             current_user = _load_task_user(session, payload, tenant_id)
+            if "mcp_datasource_id" in payload:
+                require_queued_project(session, current_user, payload)
             current_assistant = _assistant_from_payload(payload)
             question = _resolve_chat_question(session, current_user, payload)
             finish_step = _parse_finish_step(
@@ -239,7 +243,14 @@ async def smart_qa_task(payload: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         message = exc.detail if isinstance(exc, HTTPException) else str(exc)
         record_id = payload.get("record_id") or getattr(record, "id", None)
-        if record_id:
+        if record_id and "mcp_datasource_id" in payload:
+            # 拒绝授权后只记下该用户自己的任务错误，不能为保存错误再次初始化问数。
+            with Session(engine) as session:
+                current_user = _load_task_user(session, payload, tenant_id)
+                task_record = _load_task_record(session, current_user, payload)
+                if task_record is not None and task_record.chat_id == payload["chat_id"]:
+                    save_error_message(session, task_record.id, str(message))
+        elif record_id:
             try:
                 with Session(engine) as session:
                     current_user = _load_task_user(session, payload, tenant_id)
