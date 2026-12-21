@@ -1,6 +1,7 @@
-"""Elex AI 对话入口。仅使用工作台核验的身份与已存在的 BI 账号关联。"""
+"""星通智数 MCP 入口。工作台票据和个人密钥分别认证，共用项目权限校验。"""
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from functools import partial
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from apps.mcp.personal import personal_signature
 from apps.mcp.server import client_factory, create_server
 from apps.system.models.user import UserModel
 from common.core.config import settings
@@ -49,9 +51,23 @@ def existing_user(subject: str) -> int:
         return int(linked.uid)
 
 
+def internal_client(app: ASGIApp, headers: dict[str, str]) -> httpx.AsyncClient:
+    # 重新进入原有 API 的认证、租户与资源权限中间件，外部请求头不透传。
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://127.0.0.1" + settings.API_V1_STR,
+        headers={"Accept-Language": "zh-CN", **headers},
+        trust_env=False,
+    )
+
+
+def personal_headers(secret: str) -> dict[str, str]:
+    with Session(engine) as db:
+        return {"X-SHUZHI-ASK-TOKEN": personal_signature(db, secret)}
+
+
 @asynccontextmanager
 async def business_client(app: ASGIApp, subject: str):
-    # 重新进入原有 API 的认证、租户与资源权限中间件，外部请求头不透传。
     try:
         uid = await run_in_threadpool(existing_user, subject)
         token = await issue_session(uid, max_age=60)
@@ -60,12 +76,7 @@ async def business_client(app: ASGIApp, subject: str):
     except (RedisError, SQLAlchemyError):
         raise ToolError("暂时无法验证星通智数账号，请稍后重试。") from None
     try:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
-            base_url="http://127.0.0.1" + settings.API_V1_STR,
-            headers={settings.TOKEN_KEY: "Bearer " + token, "Accept-Language": "zh-CN"},
-            trust_env=False,
-        ) as client:
+        async with internal_client(app, {settings.TOKEN_KEY: "Bearer " + token}) as client:
             yield client
     finally:
         try:
@@ -106,16 +117,40 @@ class WorkbenchMCP:
         projects = Headers(scope=scope).getlist("x-elex-project-id")
         if projects and projects != [identity.get("project_id")]:
             return await Response(status_code=403)(scope, receive, send)
-        context = client_factory.set(partial(business_client, self.app, subject))
+        await self.serve(scope, receive, send, partial(business_client, self.app, subject))
+
+    async def serve(self, scope: Scope, receive: Receive, send: Send, factory):
+        context = client_factory.set(factory)
         try:
             await self.http(scope, receive, send)
         finally:
             client_factory.reset(context)
 
+    async def authenticate(self, scope: Scope, receive: Receive, send: Send):
+        values = Headers(scope=scope).getlist("authorization")
+        # 个人中心用 token_urlsafe(32) 签发 43 位密钥。随机开头可能与票据前缀相同，
+        # 该格式只在数智本地验证，绝不转发。工作台票据的格式与核验由 SDK 负责。
+        authorization = values[0] if len(values) == 1 else ""
+        match = re.fullmatch(r"(?i:Bearer) ([A-Za-z0-9_-]{43})", authorization)
+        if not match:
+            return await self.protected(scope, receive, send)
+        try:
+            headers = await run_in_threadpool(personal_headers, match[1])
+        except PermissionError:
+            challenge = {"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"}
+            return await Response(status_code=401, headers=challenge)(scope, receive, send)
+        except SQLAlchemyError as exc:
+            logging.getLogger(__name__).warning("MCP 个人密钥校验失败：%s", type(exc).__name__)
+            return await Response(status_code=503)(scope, receive, send)
+        clean = [(k, v) for k, v in scope["headers"] if k.lower() != b"authorization"]
+        await self.serve({**scope, "headers": clean}, receive, send, partial(internal_client, self.app, headers))
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "lifespan":
             async with self.server.session_manager.run():
                 return await self.app(scope, receive, send)
-        if scope["type"] in ("http", "websocket") and scope["path"] == self.path:
+        if scope["type"] == "http" and scope["path"] == self.path:
+            return await self.authenticate(scope, receive, send)
+        if scope["type"] == "websocket" and scope["path"] == self.path:
             return await self.protected(scope, receive, send)
         return await self.app(scope, receive, send)

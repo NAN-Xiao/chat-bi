@@ -338,6 +338,10 @@ class TokenMiddleware(BaseHTTPMiddleware):
                     bound_tenant_id,
                     allow_header_tenant_override=not bool(api_key_tenant_id),
                 )
+                # 网页允许切换到另一个可用空间，MCP 密钥只能访问签发时的空间。
+                if (request.scope.get("path", "").startswith(f"{settings.API_V1_STR}/project-mcp/")
+                        and api_key_tenant_id != session_user.tenant_id):
+                    return False, "MCP credential workspace mismatch!"
                 return True, session_user
         except Exception as e:
             msg = str(e)

@@ -19,6 +19,14 @@ Limit = Annotated[int, Field(ge=1, le=100)]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
 
 
+def api_key_signature(access: str, secret: str, tenant_id: int | None) -> str:
+    """与 TokenMiddleware.validateAskToken 一致，只向业务接口发送短期签名。"""
+    claims = {"access_key": access, "exp": int(time.time()) + 60}
+    if tenant_id is not None:
+        claims["tenant_id"] = tenant_id
+    return "sk " + jwt.encode(claims, secret, algorithm="HS256")
+
+
 def _headers() -> dict[str, str]:
     token = os.getenv("SHUZHI_TOKEN", "").strip()
     access = os.getenv("SHUZHI_ACCESS_KEY", "").strip()
@@ -36,11 +44,7 @@ def _headers() -> dict[str, str]:
             raise ToolError("SHUZHI_TOKEN 应为不带 Bearer 前缀的登录令牌。")
         headers["X-SHUZHI-TOKEN"] = f"Bearer {token}"
     elif access and secret:
-        # 与 TokenMiddleware.validateAskToken 一致，仅发送短期签名。
-        claims = {"access_key": access, "exp": int(time.time()) + 60}
-        if tenant:
-            claims["tenant_id"] = int(tenant)
-        headers["X-SHUZHI-ASK-TOKEN"] = "sk " + jwt.encode(claims, secret, algorithm="HS256")
+        headers["X-SHUZHI-ASK-TOKEN"] = api_key_signature(access, secret, int(tenant) if tenant else None)
     else:
         raise ToolError("请在 MCP 进程环境中设置 SHUZHI_TOKEN 或 SHUZHI_ACCESS_KEY 和 SHUZHI_SECRET_KEY。")
     return headers
